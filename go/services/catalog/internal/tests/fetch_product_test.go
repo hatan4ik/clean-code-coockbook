@@ -4,19 +4,17 @@ import (
 	"context"
 	"errors"
 	"testing"
+
 	"clean-code-cookbook/go/services/catalog/internal/app"
 	"clean-code-cookbook/go/services/catalog/internal/domain"
 )
 
-// mockProductFetcher is a mock implementation of the ProductFetcher port.
-// It allows us to simulate the behavior of an external service.
-type mockProductFetcher struct {
+type stubProductReader struct {
 	mockedProduct *domain.Product
 	mockedError   error
 }
 
-// FetchProductByID is the mock's implementation of the interface method.
-func (m *mockProductFetcher) FetchProductByID(ctx context.Context, id string) (*domain.Product, error) {
+func (m *stubProductReader) FindByID(ctx context.Context, id string) (*domain.Product, error) {
 	if m.mockedError != nil {
 		return nil, m.mockedError
 	}
@@ -24,19 +22,26 @@ func (m *mockProductFetcher) FetchProductByID(ctx context.Context, id string) (*
 	if m.mockedProduct != nil && m.mockedProduct.ID == id {
 		return m.mockedProduct, nil
 	}
-	return nil, errors.New("product not found")
+	return nil, domain.ErrInvalidProductID
 }
 
 func TestFetchProductQuery_Execute_Success(t *testing.T) {
 	// Arrange
-	mockFetcher := &mockProductFetcher{
-		mockedProduct: &domain.Product{ID: "123", Name: "Test Product", Price: 99.99},
+	price, err := domain.NewMoney(9_999, "usd")
+	if err != nil {
+		t.Fatalf("create test price: %v", err)
 	}
-	query := app.FetchProductQuery{ProductFetcher: mockFetcher}
+	product, err := domain.NewProduct("123", "Test Product", price)
+	if err != nil {
+		t.Fatalf("create test product: %v", err)
+	}
+	query, err := app.NewFetchProduct(&stubProductReader{mockedProduct: product})
+	if err != nil {
+		t.Fatalf("create query: %v", err)
+	}
 	ctx := context.Background()
 
-	// Act
-	product, err := query.Execute(ctx, "123")
+	product, err = query.Execute(ctx, "123")
 
 	// Assert
 	if err != nil {
@@ -53,14 +58,17 @@ func TestFetchProductQuery_Execute_Success(t *testing.T) {
 func TestFetchProductQuery_Execute_FetcherError(t *testing.T) {
 	// Arrange
 	expectedError := errors.New("network error")
-	mockFetcher := &mockProductFetcher{
+	mockFetcher := &stubProductReader{
 		mockedError: expectedError,
 	}
-	query := app.FetchProductQuery{ProductFetcher: mockFetcher}
+	query, err := app.NewFetchProduct(mockFetcher)
+	if err != nil {
+		t.Fatalf("create query: %v", err)
+	}
 	ctx := context.Background()
 
 	// Act
-	_, err := query.Execute(ctx, "123")
+	_, err = query.Execute(ctx, "123")
 
 	// Assert
 	if err == nil {

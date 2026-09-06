@@ -2,44 +2,50 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"clean_go_system/internal/domain"
-	"github.com/google/uuid"
 )
 
 // UserService contains the business logic
 type UserService struct {
-	repo domain.UserRepository
+	repo UserRepository
+	now  func() time.Time
 }
 
-// NewUserService is a constructor (Factory)
-func NewUserService(repo domain.UserRepository) *UserService {
-	return &UserService{repo: repo}
+// NewUserService wires the use case to its port and clock dependency.
+func NewUserService(repo UserRepository, now func() time.Time) (*UserService, error) {
+	if repo == nil || now == nil {
+		return nil, errors.New("user service dependencies must not be nil")
+	}
+	return &UserService{repo: repo, now: now}, nil
 }
 
-// Register handles the user creation flow
+// Register handles the user creation flow.
 func (s *UserService) Register(ctx context.Context, email, username string) (*domain.User, error) {
-	// 1. Check existence
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	existing, err := s.repo.GetByEmail(ctx, email)
-	if err != nil && err != domain.ErrUserNotFound {
+	if err != nil && !errors.Is(err, domain.ErrUserNotFound) {
 		return nil, fmt.Errorf("failed to check user: %w", err)
 	}
 	if existing != nil {
-		return nil, fmt.Errorf("user already exists")
+		return nil, domain.ErrUserExists
 	}
 
-	// 2. Create Entity
-	newUser := domain.User{
-		ID:        uuid.New(),
-		Email:     email,
-		Username:  username,
-		CreatedAt: time.Now(),
+	newUser, err := domain.NewUser(email, username, s.now())
+	if err != nil {
+		return nil, err
 	}
 
-	// 3. Persist
 	if err := s.repo.Save(ctx, newUser); err != nil {
+		if errors.Is(err, domain.ErrUserExists) {
+			return nil, domain.ErrUserExists
+		}
 		return nil, fmt.Errorf("failed to save user: %w", err)
 	}
 

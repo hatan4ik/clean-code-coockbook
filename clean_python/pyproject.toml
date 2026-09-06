@@ -10,10 +10,20 @@ dependencies = [
     "pydantic-settings>=2.1.0",
     "sqlalchemy>=2.0.25",
     "asyncpg>=0.29.0",          # Async Postgres Driver
+    "grpcio>=1.64.0",
 ]
 
 [tool.mypy]
 strict = true
+mypy_path = "src"
+exclude = ["src/user_bridge_pb2.py", "src/user_bridge_pb2_grpc.py"]
+
+[tool.ruff]
+extend-exclude = ["src/user_bridge_pb2.py", "src/user_bridge_pb2.pyi", "src/user_bridge_pb2_grpc.py"]
+
+[[tool.mypy.overrides]]
+module = "user_bridge_pb2"
+ignore_errors = true
 
 [project.optional-dependencies]
 test = [
@@ -23,6 +33,6 @@ test = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = [".", "src"]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"

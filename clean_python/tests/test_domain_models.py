@@ -1,4 +1,5 @@
 import pytest
+
 from src.domain.models import User
 
 
@@ -22,6 +23,15 @@ def test_username_validator_rejects_invalid_name():
     """Test that the username validator raises a ValueError for an invalid username."""
     with pytest.raises(ValueError, match="Username must start with letter"):
         User(username="invalid-user!", email="test@example.com")
+
+
+def test_email_is_normalized_and_validated():
+    user = User(username="testuser", email="  TEST@EXAMPLE.COM ")
+
+    assert user.email == "test@example.com"
+
+    with pytest.raises(ValueError, match="Email must be a valid address"):
+        User(username="testuser", email="not-an-email")
 
 
 def test_can_receive_email_for_active_user():

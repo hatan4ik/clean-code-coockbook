@@ -38,6 +38,7 @@ clean_python/
 ├── src/
 │   ├── domain/          # Pure business logic (no dependencies)
 │   │   ├── models.py    # User entity with validation
+│   │   ├── errors.py    # Typed application errors
 │   │   └── ports.py     # Interfaces (what we need, not how)
 │   ├── adapters/        # Infrastructure implementations
 │   │   └── orm.py       # SQLAlchemy adapter (swappable!)
@@ -70,7 +71,7 @@ clean_python/
    ```python
    class UserRepository(Protocol):
        async def add(self, user: User) -> None: ...
-       async def get_by_email(self, email: str) -> Optional[User]: ...
+       async def get_by_email(self, email: str) -> User | None: ...
    ```
 
 3. **[adapters/orm.py](./clean_python/src/adapters/orm.py)** - How we do it (SQLAlchemy)
@@ -78,7 +79,6 @@ clean_python/
    - Translates domain ↔ database
    - **Swappable**: Replace with MongoDB adapter without touching domain
 
-4. **New async hex example**: `clean_python/src/async_hex_example/` + tests in `clean_python/tests/test_async_hex_example.py` show a small project service with an in-memory unit of work.
 4. **[service_layer/unit_of_work.py](./clean_python/src/service_layer/unit_of_work.py)** - Transaction safety
    ```python
    async with uow:
@@ -92,7 +92,7 @@ clean_python/
        async with uow:
            existing = await uow.users.get_by_email(email)  # Async I/O
            if existing:
-               raise ValueError("User exists")
+               raise UserAlreadyExists
            user = User(username=username, email=email)
            await uow.users.add(user)
            await uow.commit()
@@ -110,7 +110,7 @@ clean_python/
 
 ```bash
 cd clean_python
-pip install -e .
+python -m pip install -e '.[test]'
 pytest tests/ -v
 ```
 
@@ -188,12 +188,16 @@ go_track/clean_go_system/
 │   └── main.go
 ├── internal/
 │   ├── domain/          # Business entities
-│   │   └── product.go
+│   │   ├── user.go
+│   │   └── errors.go
 │   ├── core/            # Use cases
-│   │   └── service.go
+│   │   ├── user_service.go
+│   │   └── email_worker.go
 │   └── adapter/         # Infrastructure
-│       ├── repository.go
-│       └── http.go
+│       ├── postgres/repo.go
+│       └── http/handler.go
+├── migrations/          # Database schema
+│   └── 001_create_users.sql
 └── pkg/                 # Shared utilities
     └── logger/
 ```
@@ -202,9 +206,9 @@ go_track/clean_go_system/
 
 **Start here:**
 
-1. **[internal/domain/product.go](./go_track/clean_go_system/internal/domain/product.go)** - Entities
-2. **[internal/core/service.go](./go_track/clean_go_system/internal/core/service.go)** - Business logic
-3. **[internal/adapter/repository.go](./go_track/clean_go_system/internal/adapter/repository.go)** - Data access
+1. **[internal/domain/user.go](./go_track/clean_go_system/internal/domain/user.go)** - Validated entities
+2. **[internal/core/user_service.go](./go_track/clean_go_system/internal/core/user_service.go)** - Business logic
+3. **[internal/adapter/postgres/repo.go](./go_track/clean_go_system/internal/adapter/postgres/repo.go)** - Data access
 4. **[cmd/server/main.go](./go_track/clean_go_system/cmd/server/main.go)** - Wiring
 
 ### Step 4: Understand Goroutines (15 min)
@@ -230,7 +234,8 @@ for _, item := range items {
 
 ```bash
 cd go_track/clean_go_system
-go run cmd/server/main.go
+psql "$DATABASE_URL" -f migrations/001_create_users.sql
+go run ./cmd/server
 ```
 
 ### Step 6: Add Concurrency (Exercise - 45 min)
@@ -280,11 +285,8 @@ message UserResponse {
 ### Step 3: Generate Code (5 min)
 
 ```bash
-# Python
-python -m grpc_tools.protoc -I./proto --python_out=. --grpc_python_out=. proto/user_bridge.proto
-
-# Go
-protoc --go_out=. --go-grpc_out=. proto/user_bridge.proto
+make proto.tools
+make proto
 ```
 
 ### Step 4: Implement Services (30 min)
@@ -311,13 +313,13 @@ resp, _ := client.GetUser(ctx, &pb.GetUserRequest{UserId: "123"})
 ### Step 5: Run the System (10 min)
 
 ```bash
-# Terminal 1: Python service
-cd python/services/catalog
-python app.py
+# Terminal 1: Python user service (requires DATABASE_URL and SECRET_KEY)
+cd clean_python
+PYTHONPATH=.:src python -m src.entrypoints.grpc_server
 
-# Terminal 2: Go service
-cd go/services/catalog
-go run cmd/server/main.go
+# Terminal 2: Go edge client
+cd go/services/edge
+go run ./cmd
 
 # Terminal 3: Test
 grpcurl -plaintext localhost:50051 list

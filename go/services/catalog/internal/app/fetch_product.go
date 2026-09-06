@@ -2,31 +2,45 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
 	"clean-code-cookbook/go/services/catalog/internal/domain"
-	"clean-code-cookbook/go/services/catalog/internal/ports"
 )
 
-// FetchProductQuery is a use case that fetches a product.
-// It holds a reference to the ProductFetcher port, but is unaware of the
-// concrete implementation (e.g., HTTP client, gRPC client, DB repository).
-type FetchProductQuery struct {
-	ProductFetcher ports.ProductFetcher
+// ProductReader is the use case's narrow read port. Concrete HTTP, gRPC, and
+// database adapters can implement it without leaking into the application.
+type ProductReader interface {
+	FindByID(ctx context.Context, id string) (*domain.Product, error)
 }
 
-// Execute runs the use case.
-// It takes the necessary parameters and returns a domain model or an error.
-func (q *FetchProductQuery) Execute(ctx context.Context, id string) (*domain.Product, error) {
-	product, err := q.ProductFetcher.FetchProductByID(ctx, id)
-	if err != nil {
-		// In a real application, you might want to add more structured logging here.
-		return nil, fmt.Errorf("failed to fetch product with id %s: %w", id, err)
+// FetchProduct is the catalog query use case.
+type FetchProduct struct {
+	reader ProductReader
+}
+
+func NewFetchProduct(reader ProductReader) (*FetchProduct, error) {
+	if reader == nil {
+		return nil, errors.New("product reader must not be nil")
+	}
+	return &FetchProduct{reader: reader}, nil
+}
+
+// Execute validates its boundary and preserves cancellation from its caller.
+func (q *FetchProduct) Execute(ctx context.Context, id string) (*domain.Product, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if id == "" {
+		return nil, domain.ErrInvalidProductID
 	}
 
-	// Here you could add more business logic, for example:
-	// - Checking if the product is in stock.
-	// - Applying a discount.
-	// - Checking user permissions.
-
+	product, err := q.reader.FindByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("find product: %w", err)
+	}
+	if product == nil {
+		return nil, fmt.Errorf("find product: %w", domain.ErrInvalidProductID)
+	}
 	return product, nil
 }

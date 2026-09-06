@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.adapters.orm import SqlAlchemyUserRepository
+from src.domain.errors import UserAlreadyExists
 from src.domain.models import User
-
-if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession
-
 
 pytestmark = pytest.mark.asyncio
 
@@ -42,3 +39,13 @@ async def test_repository_get_returns_none_for_nonexistent_user(
     repo = SqlAlchemyUserRepository(test_db_session)
     retrieved_user = await repo.get_by_email("nonexistent@example.com")
     assert retrieved_user is None
+
+
+async def test_repository_maps_unique_email_constraint_to_domain_error(
+    test_db_session: AsyncSession,
+):
+    repo = SqlAlchemyUserRepository(test_db_session)
+    await repo.add(User(username="firstuser", email="same@example.com"))
+
+    with pytest.raises(UserAlreadyExists):
+        await repo.add(User(username="seconduser", email="same@example.com"))

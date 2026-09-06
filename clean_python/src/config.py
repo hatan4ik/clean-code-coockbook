@@ -1,5 +1,5 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -11,17 +11,16 @@ class Settings(BaseSettings):
         alias="DATABASE_URL",
     )
     echo_sql: bool = Field(default=False, alias="ECHO_SQL")
-    
+
     # Security
     secret_key: str = Field(
         description="Secret key for JWT/sessions",
         alias="SECRET_KEY",
     )
-    allowed_hosts: list[str] = Field(
-        default=["localhost"],
-        alias="ALLOWED_HOSTS"
+    allowed_hosts: tuple[str, ...] = Field(
+        default=("localhost",), alias="ALLOWED_HOSTS"
     )
-    
+
     # API Configuration
     api_title: str = Field(default="User Service", alias="API_TITLE")
     api_version: str = Field(default="1.0.0", alias="API_VERSION")
@@ -31,6 +30,3 @@ class Settings(BaseSettings):
         env_prefix="",
         case_sensitive=False,
     )
-
-
-settings = Settings()

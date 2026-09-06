@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package users.v1;
 
-option go_package = "github.com/clean-code-coockbook/proto/gen/go/users/v1;usersv1";
+option go_package = "clean-code-cookbook/go/services/edge/internal/generated/users/v1;usersv1";
 
 // UserService defines the contract between the Python "brains" service and the Go edge.
 service UserService {

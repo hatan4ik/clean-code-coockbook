@@ -1,50 +1,113 @@
 package core
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"sync"
 )
 
-// Job represents the work to be done
+var (
+	ErrWorkerPoolStarted = errors.New("worker pool already started")
+	ErrWorkerPoolStopped = errors.New("worker pool is stopped")
+	ErrEmailQueueFull    = errors.New("email queue is full")
+)
+
+// EmailJob represents a delivery request.
 type EmailJob struct {
 	Email string
 	Body  string
 }
 
-// WorkerPool manages concurrency
+// EmailSender is an infrastructure port. The worker owns scheduling; adapters
+// own the actual email provider call.
+type EmailSender interface {
+	Send(ctx context.Context, job EmailJob) error
+}
+
+// EmailSenderFunc adapts a function for small composition roots and tests.
+type EmailSenderFunc func(context.Context, EmailJob) error
+
+func (function EmailSenderFunc) Send(ctx context.Context, job EmailJob) error {
+	return function(ctx, job)
+}
+
+// WorkerPool provides bounded asynchronous email delivery. Its queue is kept
+// private so callers cannot send after shutdown or close it accidentally.
 type WorkerPool struct {
-	JobQueue chan EmailJob
-	Workers  int
-	wg       sync.WaitGroup
+	jobs    chan EmailJob
+	workers int
+	sender  EmailSender
+
+	mu      sync.Mutex
+	started bool
+	stopped bool
+	wg      sync.WaitGroup
 }
 
-func NewWorkerPool(workers int, bufferSize int) *WorkerPool {
+func NewWorkerPool(workers, bufferSize int, sender EmailSender) (*WorkerPool, error) {
+	if workers < 1 || bufferSize < 1 || sender == nil {
+		return nil, errors.New("workers, buffer size, and sender must be provided")
+	}
 	return &WorkerPool{
-		JobQueue: make(chan EmailJob, bufferSize), // Buffered Channel
-		Workers:  workers,
-	}
+		jobs:    make(chan EmailJob, bufferSize),
+		workers: workers,
+		sender:  sender,
+	}, nil
 }
 
-func (wp *WorkerPool) Start() {
-	for i := 0; i < wp.Workers; i++ {
+// Start begins exactly one set of workers using the supplied cancellation root.
+func (wp *WorkerPool) Start(ctx context.Context) error {
+	wp.mu.Lock()
+	defer wp.mu.Unlock()
+	if wp.stopped {
+		return ErrWorkerPoolStopped
+	}
+	if wp.started {
+		return ErrWorkerPoolStarted
+	}
+	wp.started = true
+
+	for range wp.workers {
 		wp.wg.Add(1)
-		go func(workerID int) {
+		go func() {
 			defer wp.wg.Done()
-			fmt.Printf("Worker %d started\n", workerID)
-			
-			// Range over channel: This loop blocks until a job comes in
-			// It exits when the channel is closed.
-			for job := range wp.JobQueue {
-				fmt.Printf("Worker %d processing email to %s\n", workerID, job.Email)
-				// Simulate sending email
-				// time.Sleep(100 * time.Millisecond) 
+			for job := range wp.jobs {
+				_ = wp.sender.Send(ctx, job)
 			}
-			fmt.Printf("Worker %d stopped\n", workerID)
-		}(i)
+		}()
+	}
+	return nil
+}
+
+// Enqueue never blocks an HTTP request. Callers can record queue saturation and
+// use an outbox when delivery must be guaranteed.
+func (wp *WorkerPool) Enqueue(_ context.Context, job EmailJob) error {
+	wp.mu.Lock()
+	defer wp.mu.Unlock()
+	if !wp.started || wp.stopped {
+		return ErrWorkerPoolStopped
+	}
+	select {
+	case wp.jobs <- job:
+		return nil
+	default:
+		return ErrEmailQueueFull
 	}
 }
 
+// Stop rejects new jobs, drains the existing bounded queue, and waits for all
+// worker goroutines. It is safe to call more than once.
 func (wp *WorkerPool) Stop() {
-	close(wp.JobQueue) // This signals all workers to finish current loop and exit
-	wp.wg.Wait()       // Wait for all goroutines to finish
+	wp.mu.Lock()
+	if wp.stopped {
+		wp.mu.Unlock()
+		return
+	}
+	wp.stopped = true
+	if wp.started {
+		close(wp.jobs)
+	}
+	wp.mu.Unlock()
+
+	wp.wg.Wait()
 }
