@@ -6,8 +6,8 @@ aiosqlite==0.20.0
 grpcio==1.64.1
 grpcio-tools==1.64.1
 types-grpcio==1.0.0.20250603
-pytest==7.4.4
-pytest-asyncio==0.23.5
+pytest==9.0.3
+pytest-asyncio==1.4.0
 ruff==0.4.4
 mypy==1.8.0
 pydantic==2.7.1
